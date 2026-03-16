@@ -1,0 +1,110 @@
+// =============================================================================
+// Feedback Notifier - Real-Time Sentiment Alerts
+// Purpose: Detect feedback sentiment and alert agents/managers in Cliq
+// Deploy:  Zoho Desk → Automation → Custom Functions (on feedback event)
+// =============================================================================
+
+// CONFIG: Connection and channel names
+DESK_CONNECTION = "your_desk_connection";
+CLIQ_CONNECTION = "your_cliq_connection";
+CHANNEL_NAME = "your_feedback_channel";
+
+// CONFIG: Agent name-to-email mapping for looking up Cliq users
+agentMapping = {
+    "Agent One", "agent1@example.com",
+    "Agent Two", "agent2@example.com"
+    // Add all team members: "Display Name", "email@example.com"
+};
+
+// ─── Step 1: Fetch ticket details ───────────────────────────────────────────
+getTicketDetails = invokeurl
+[
+    url: "https://desk.zoho.com/api/v1/tickets/" + ticketID
+    type: GET
+    connection: DESK_CONNECTION
+];
+
+ticketNumber = getTicketDetails.get("ticketNumber");
+customerEmail = getTicketDetails.get("email");
+webURL = getTicketDetails.get("webUrl");
+channel = getTicketDetails.get("channel");
+ticketOwnerID = getTicketDetails.get("assigneeId");
+
+// ─── Step 2: Get latest thread content ──────────────────────────────────────
+getThreadDetails = invokeurl
+[
+    url: "https://desk.zoho.com/api/v1/tickets/" + ticketID + "/latestThread?include=plainText"
+    type: GET
+    connection: DESK_CONNECTION
+];
+
+content = getThreadDetails.get("content");
+plainText = getThreadDetails.get("plainText");
+
+// ─── Step 3: Resolve ticket owner ──────────────────────────────────────────
+tktOwner = "Unassigned";
+ownerEmail = "";
+
+if(!isNull(ticketOwnerID))
+{
+    ownerDetails = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/agents/" + ticketOwnerID
+        type: GET
+        connection: DESK_CONNECTION
+    ];
+    ownerEmail = ownerDetails.get("emailId");
+    firstName = ifNull(ownerDetails.get("firstName"), "");
+    lastName = ifNull(ownerDetails.get("lastName"), "");
+    tktOwner = firstName + " " + lastName;
+}
+
+// ─── Step 4: Match feedback to agent via content parsing ────────────────────
+matchedEmail = "";
+idx = 0;
+for each entry in agentMapping
+{
+    idx = idx + 1;
+    if(content.containsIgnoreCase(entry))
+    {
+        matchedEmail = agentMapping.get(idx);
+        break;
+    }
+}
+
+// ─── Step 5: Determine sentiment ───────────────────────────────────────────
+sentiment = "neutral";
+emoji = "😐";
+
+if(content.containsIgnoreCase("good") || content.containsIgnoreCase("great") || content.containsIgnoreCase("excellent"))
+{
+    sentiment = "positive";
+    emoji = "🟢";
+}
+if(content.containsIgnoreCase("bad") || content.containsIgnoreCase("poor") || content.containsIgnoreCase("terrible"))
+{
+    sentiment = "negative";
+    emoji = "🔴";
+}
+
+// ─── Step 6: Build and send Cliq alert ─────────────────────────────────────
+alertMsg = emoji + " *Customer Feedback Alert*\n\n"
+    + "*Ticket:* #" + ticketNumber + "\n"
+    + "*Customer:* " + customerEmail + "\n"
+    + "*Agent:* " + tktOwner + "\n"
+    + "*Sentiment:* " + sentiment.toUpperCase() + "\n\n"
+    + "[Open Ticket](" + webURL + ")";
+
+msgMap = Map();
+msgMap.put("text", alertMsg);
+msgMap.put("bot", {"name": "Feedback Alert", "image": "https://img.icons8.com/color/96/feedback.png"});
+
+zoho.cliq.postToChannel(CHANNEL_NAME, msgMap, CLIQ_CONNECTION);
+
+// Direct message to agent for negative feedback
+if(sentiment == "negative" && matchedEmail != "")
+{
+    zoho.cliq.postToChat(matchedEmail, msgMap, CLIQ_CONNECTION);
+}
+
+info "Feedback alert: ticket #" + ticketNumber + " (" + sentiment + ")";

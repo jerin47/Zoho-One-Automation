@@ -1,0 +1,178 @@
+// =============================================================================
+// Weekly & Monthly Feedback Insights
+// Purpose: Send personalized feedback performance updates to each agent
+// Deploy:  Zoho Cliq → Admin → Scheduled Functions
+//          Schedule 1: Weekly (e.g., Friday 5 PM)
+//          Schedule 2: Monthly (e.g., Last day of month)
+// =============================================================================
+
+// CONFIG: Agent email list
+agentEmails = {
+    "agent1@example.com",
+    "agent2@example.com",
+    "agent3@example.com",
+    "agent4@example.com"
+    // Add all agents who should receive feedback insights
+};
+
+// CONFIG: Connection names
+DESK_CONNECTION = "your_desk_connection";
+CLIQ_CONNECTION = "your_cliq_connection";
+
+// CONFIG: Set duration based on schedule
+// Use "LAST_WEEK" for weekly scheduler, "LAST_MONTH" for monthly
+DURATION = "LAST_WEEK";
+PERIOD_LABEL = "this Week";  // Change to "this Month" for monthly
+
+// ─── Loop through each agent ────────────────────────────────────────────────
+for each userEmail in agentEmails
+{
+    // Step 1: Get agent details from Desk
+    agentDetails = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/agents/email/" + userEmail
+        type: GET
+        connection: DESK_CONNECTION
+    ];
+
+    agentId = agentDetails.get("id");
+    agentName = agentDetails.get("name");
+
+    // Step 2: Fetch feedback counts
+    feedbackMap = Map();
+    feedbackMap.put("department", "allDepartment");
+    feedbackMap.put("agentId", agentId);
+    feedbackMap.put("duration", DURATION);
+
+    feedbackCount = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/customerHappiness/count"
+        type: GET
+        parameters: feedbackMap
+        connection: DESK_CONNECTION
+    ];
+
+    good = feedbackCount.get("allDepartment").get("good");
+    bad = feedbackCount.get("allDepartment").get("bad");
+    okay = feedbackCount.get("allDepartment").get("okay");
+    total = good + okay + bad;
+
+    if(total > 0)
+    {
+        // Step 3: Calculate feedback percentage
+        goodPer = good / total * 100;
+        roundedPer = goodPer.round(0);
+
+        // Step 4: Build personalized message based on benchmark
+        mess = "Hello *" + agentName + "*";
+
+        if(roundedPer >= 90)
+        {
+            // Above 90% - celebrate
+            mess = mess + ", your feedback score for " + PERIOD_LABEL
+                + " stands at an impressive *" + roundedPer + "%*."
+                + "\n\nKeep up the fantastic work! 🎉";
+        }
+        else if(roundedPer >= 85)
+        {
+            // Between 85-90% - target 90%
+            target = 90;
+            result = target / 100;
+            needed = (result * total - good) / (1 - result);
+
+            mess = mess + ", your feedback percentage for " + PERIOD_LABEL
+                + " is *" + roundedPer + "%*."
+                + "\n\nYou need *" + needed.round(0)
+                + "* more good feedbacks to achieve *90%*."
+                + " Please plan and work accordingly. 💪";
+        }
+        else if(roundedPer >= 80)
+        {
+            // Between 80-85% - target 85%
+            target = 85;
+            result = target / 100;
+            needed = (result * total - good) / (1 - result);
+
+            mess = mess + ", your feedback percentage for " + PERIOD_LABEL
+                + " is *" + roundedPer + "%*."
+                + "\n\nYou need *" + needed.round(0)
+                + "* more good feedbacks to achieve *85%*."
+                + " Please plan and work accordingly. 📈";
+        }
+        else
+        {
+            // Below 80% - target 80%
+            target = 80;
+            result = target / 100;
+            needed = (result * total - good) / (1 - result);
+
+            mess = mess + ", your feedback percentage for " + PERIOD_LABEL
+                + " is *" + roundedPer + "%*."
+                + "\n\nYou need *" + needed.round(0)
+                + "* more good feedbacks to achieve *80%*."
+                + " Let's focus on improving this! 🎯";
+        }
+
+        // Add stats breakdown
+        mess = mess + "\n\n📊 *Breakdown:* Good: " + good
+            + " | Okay: " + okay + " | Bad: " + bad
+            + " | Total: " + total;
+
+        // Step 5: Send via Cliq bot
+        response = Map();
+        response.put("text", mess);
+
+        bot = Map();
+        bot.put("name", PERIOD_LABEL.contains("Week") ? "Weekly Feedback" : "Monthly Feedback");
+        bot.put("image", "https://img.icons8.com/color/96/feedback.png");
+        response.put("bot", bot);
+
+        // Add interactive button for Feedback Calculator
+        buttons = List();
+        buttons.add({
+            "label": "📱 Feedback Calculator",
+            "type": "+",
+            "action": {
+                "type": "invoke.function",
+                "name": "feedback_calculator"  // CONFIG: Your calculator function name
+            }
+        });
+        response.put("buttons", buttons);
+
+        // Send to agent as direct message
+        zoho.cliq.postToChat(userEmail, response, CLIQ_CONNECTION);
+
+        info "Feedback sent to " + agentName + ": " + roundedPer + "%";
+    }
+}
+
+// =============================================================================
+// BONUS: Feedback Calculator Form Handler
+// Purpose: Let agents set a custom target and see how many feedbacks needed
+// Deploy:  Zoho Cliq → Functions → feedback_calculator
+// =============================================================================
+//
+// This function is triggered when an agent clicks "Feedback Calculator"
+// It opens a form where they enter their current stats and desired target
+//
+// Form handler code:
+//
+// formValues = form.get("values");
+// currentGood = formValues.get("current_good").toNumber();
+// currentTotal = formValues.get("current_total").toNumber();
+// targetPer = formValues.get("target_percentage").toNumber();
+//
+// if(currentTotal > 0 && targetPer > 0 && targetPer <= 100)
+// {
+//     result = targetPer / 100;
+//     needed = (result * currentTotal - currentGood) / (1 - result);
+//     currentPer = (currentGood / currentTotal * 100).round(1);
+//
+//     msg = "📊 *Feedback Calculator Result*\n\n"
+//         + "*Current:* " + currentGood + "/" + currentTotal
+//         + " (" + currentPer + "%)\n"
+//         + "*Target:* " + targetPer + "%\n"
+//         + "*Good feedbacks needed:* " + needed.round(0);
+//
+//     return {"text": msg};
+// }

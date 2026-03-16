@@ -1,0 +1,156 @@
+// =============================================================================
+// Ticket Closing Stats - Day & Night Shift
+// Purpose: Post open ticket stats at shift end (6 PM day / 6 AM night)
+// Deploy:  Zoho Cliq → Admin → Scheduled Functions
+//          Schedule 1: Daily at 6:00 PM (Day Shift)
+//          Schedule 2: Daily at 6:00 AM (Night Shift)
+// =============================================================================
+
+// CONFIG: Update these with your Desk view IDs
+OPEN_PREMIUM_VIEW = 0000000000000;
+UNASSIGNED_PREMIUM_VIEW = 0000000000000;
+
+// CONFIG: Connection and channel names
+DESK_CONNECTION = "your_desk_connection";
+CLIQ_CONNECTION = "your_cliq_connection";
+CHANNEL_NAME = "stats_and_schedules";
+
+openPremium = 0;
+unassigned = 0;
+ticketCount = 0;
+temp = 0;
+
+// ─── Determine which shift is ending ────────────────────────────────────────
+currentHour = now.getHour();
+if(currentHour >= 12)
+{
+    shiftName = "Day Shift";
+    shiftEmoji = "🌅";
+}
+else
+{
+    shiftName = "Night Shift";
+    shiftEmoji = "🌙";
+}
+
+// ─── Step 1: Fetch open premium tickets ─────────────────────────────────────
+ticketsOpen = invokeurl
+[
+    url: "https://desk.zoho.com/api/v1/tickets"
+    type: GET
+    parameters: {"viewId": OPEN_PREMIUM_VIEW}
+    connection: DESK_CONNECTION
+];
+
+dataOpen = ticketsOpen.get("data");
+openStatusCountMap = Map();
+
+// ─── Step 2: Loop and categorize ────────────────────────────────────────────
+for each ticket in dataOpen
+{
+    ticketId = ticket.get("id");
+    ticketOwner = ticket.get("assigneeId");
+    status = ticket.get("status");
+    openPremium = openPremium + 1;
+
+    // Check if open + unassigned
+    if(ticketOwner == null && status == "Open")
+    {
+        ticketsUnassigned = invokeurl
+        [
+            url: "https://desk.zoho.com/api/v1/tickets"
+            type: GET
+            parameters: {"viewId": UNASSIGNED_PREMIUM_VIEW}
+            connection: DESK_CONNECTION
+        ];
+
+        dataUnassigned = ticketsUnassigned.get("data");
+        for each uTicket in dataUnassigned
+        {
+            unTicketId = uTicket.get("id");
+            if(unTicketId == ticketId)
+            {
+                status = "Open Unassigned";
+                temp = temp + 1;
+                break;
+            }
+        }
+    }
+
+    if(status == null)
+    {
+        status = "Unassigned View";
+    }
+
+    // Count by status
+    if(openStatusCountMap.containsKey(status))
+    {
+        count = openStatusCountMap.get(status);
+        openStatusCountMap.put(status, count + 1);
+    }
+    else
+    {
+        openStatusCountMap.put(status, 1);
+    }
+
+    ticketCount = ticketCount + 1;
+}
+
+// ─── Step 3: Process unassigned view ────────────────────────────────────────
+ticketsUnassigned = invokeurl
+[
+    url: "https://desk.zoho.com/api/v1/tickets"
+    type: GET
+    parameters: {"viewId": UNASSIGNED_PREMIUM_VIEW}
+    connection: DESK_CONNECTION
+];
+
+dataUnassigned = ticketsUnassigned.get("data");
+for each ticket in dataUnassigned
+{
+    ticketId = ticket.get("id");
+    status = ticket.get("status");
+
+    if(status == null || status == "Open")
+    {
+        status = "Unassigned View";
+    }
+
+    if(openStatusCountMap.containsKey(status))
+    {
+        count = openStatusCountMap.get(status);
+        openStatusCountMap.put(status, count + 1);
+    }
+    else
+    {
+        openStatusCountMap.put(status, 1);
+    }
+}
+
+// ─── Step 4: Build formatted message ────────────────────────────────────────
+tableRows = "";
+for each key in openStatusCountMap.keys()
+{
+    tableRows = tableRows + "| " + key + " | " + openStatusCountMap.get(key) + " |\n";
+}
+
+message = shiftEmoji + " *" + shiftName + " Closing Stats*\n"
+    + "*Date:* " + now.toString("dd-MMM-yyyy HH:mm") + "\n\n"
+    + "| Status | Count |\n"
+    + "|--------|-------|\n"
+    + tableRows + "\n"
+    + "*Total Open Premium Tickets:* " + ticketCount + "\n"
+    + "*Open Unassigned:* " + temp + "\n\n"
+    + "Please ensure all unassigned tickets are picked up before the next shift.";
+
+// ─── Step 5: Post to Cliq channel ───────────────────────────────────────────
+msgMap = Map();
+msgMap.put("text", message);
+msgMap.put("bot", {
+    "name": "Shift Stats",
+    "image": "https://img.icons8.com/color/96/shift-work.png"
+});
+
+zoho.cliq.postToChannel(CHANNEL_NAME, msgMap, CLIQ_CONNECTION);
+
+info shiftName + " closing stats posted: " + ticketCount + " tickets";

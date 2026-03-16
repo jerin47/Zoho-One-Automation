@@ -1,0 +1,95 @@
+// =============================================================================
+// SLA Breach Alert - Escalation Function
+// Purpose: Fetches breached ticket details and alerts available agents in Cliq
+// Deploy:  Called by Zoho Flow when SLA breach email is detected
+// =============================================================================
+
+void cliqMessage(int ticketID)
+{
+    // CONFIG: Update connection names
+    DESK_CONNECTION = "your_desk_connection";
+    CLIQ_CONNECTION = "your_cliq_connection";
+    // CONFIG: Update channel and bot names
+    CHANNEL_NAME = "agents_availability";
+    BOT_NAME = "sla_alert_bot";
+
+    // ─── Step 1: Fetch ticket details ───────────────────────────────────────
+    getTicketDetails = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/tickets/" + ticketID
+        type: GET
+        connection: DESK_CONNECTION
+    ];
+
+    ticketNumber = getTicketDetails.get("ticketNumber");
+    customerEmail = getTicketDetails.get("email");
+    webURL = getTicketDetails.get("webUrl");
+    serviceName = getTicketDetails.get("customFields").get("Zoho Service Name");
+    ticketOwnerID = getTicketDetails.get("assigneeId");
+
+    // ─── Step 2: Resolve ticket owner ───────────────────────────────────────
+    tktOwner = "Unassigned";
+
+    if(!isNull(ticketOwnerID))
+    {
+        ownerDetails = invokeurl
+        [
+            url: "https://desk.zoho.com/api/v1/agents/" + ticketOwnerID
+            type: GET
+            connection: DESK_CONNECTION
+        ];
+
+        firstName = ifNull(ownerDetails.get("firstName"), "");
+        lastName = ifNull(ownerDetails.get("lastName"), "");
+        tktOwner = firstName + " " + lastName;
+    }
+
+    // ─── Step 3: Build rich card message ────────────────────────────────────
+    formatted_msg = {
+        "text": "The following ticket triggered an SLA breach alert"
+            + "\n\n" + "{@available} Immediate action required",
+        "bot": {
+            "name": "Ticket SLA Violation Alert",
+            "image": "https://img.icons8.com/color/96/high-priority.png"
+        },
+        "card": {"theme": "modern-inline"},
+        "buttons": {
+            {
+                "label": "Open Ticket",
+                "action": {
+                    "type": "open.url",
+                    "data": {"web": webURL}
+                },
+                "type": "-"
+            }
+        },
+        "slides": {
+            {
+                "type": "label",
+                "title": "Ticket Details",
+                "data": {
+                    {"Ticket ID": "#" + ticketNumber},
+                    {"Customer Email": customerEmail},
+                    {"Service": ifNull(serviceName, "N/A")},
+                    {"Ticket Owner": tktOwner}
+                }
+            }
+        }
+    };
+
+    // ─── Step 4: Post to Cliq channel ───────────────────────────────────────
+    header = Map();
+    header.put("Content-Type", "application/json");
+
+    response = invokeurl
+    [
+        url: "https://cliq.zoho.com/api/v2/channelsbyname/" + CHANNEL_NAME
+             + "/message?bot_unique_name=" + BOT_NAME
+        type: POST
+        parameters: formatted_msg.toString()
+        headers: header
+        connection: CLIQ_CONNECTION
+    ];
+
+    info "SLA Alert posted for ticket #" + ticketNumber;
+}

@@ -1,0 +1,45 @@
+// =============================================================================
+// /aid Command - Execution Handler
+// Purpose: Creates the initial form when agent types /aid in a Cliq channel
+// Deploy:  Zoho Cliq → Admin → Commands → /aid → Execution Handler
+// =============================================================================
+
+info user;
+info chat;
+
+useremail = user.get("email").toString();
+chatid = chat.get("id");
+
+// Build the initial form with Query Type dropdown
+inputs = List();
+inputs.add({
+    "type": "select",
+    "trigger_on_change": true,
+    "name": "query-type",
+    "label": "Query Type",
+    "hint": "",
+    "placeholder": "Select",
+    "mandatory": true,
+    "options": {
+        {"label": "Chat Transfer", "value": "chat_transfer"},
+        {"label": "Call Transfer", "value": "call_transfer"},
+        {"label": "Clarification", "value": "clarification"},
+        {"label": "Escalation", "value": "escalation"}
+    }
+});
+
+form = {
+    "type": "form",
+    "title": "Premium Support Request",
+    "hint": "",
+    "name": "support_request_form",
+    "version": 1,
+    "button_label": "Raise Request",
+    "action": {
+        "type": "invoke.function",
+        "name": "support_request_form"  // CONFIG: Your form handler function name
+    },
+    "inputs": inputs
+};
+
+return form;

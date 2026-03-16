@@ -1,0 +1,73 @@
+// =============================================================================
+// Channel Bot - Participation Reminder
+// Purpose: Reminds users to use /aid command for structured request tracking
+// Deploy:  Zoho Cliq → Channel → Message Handler
+// =============================================================================
+
+info user;
+info chat;
+info access;
+info data;
+
+uemail = user.get("email");
+text_value = ifNull(data.get("message").get("text"), "");
+title = ifNull(data.get("message").get("content").get("card").get("title"), "");
+
+response = Map();
+
+// CONFIG: Add your team's email addresses (these users are exempt from the reminder)
+teamEmails = {
+    "agent1@example.com",
+    "agent2@example.com",
+    "agent3@example.com",
+    "manager@example.com"
+    // Add all team member emails here
+};
+
+uemail = uemail.toLowerCase();
+
+// Only check messages from non-team members
+if(!teamEmails.contains(uemail))
+{
+    if(chat.get("chat_type") == "channel")
+    {
+        isValidFormat = false;
+
+        if(text_value.length() > 0)
+        {
+            // CONFIG: Add your known message templates/patterns here
+            // These are messages that are considered valid without /aid
+
+            // Check for callback request template
+            if(text_value.startsWith("Hello Team!"))
+            {
+                isValidFormat = true;
+            }
+
+            // Check for ticket card format
+            if(title.startsWith("CB Id : "))
+            {
+                isValidFormat = true;
+            }
+
+            // Check for scheduled callback template
+            if(text_value.contains("Please schedule a callback"))
+            {
+                isValidFormat = true;
+            }
+
+            // If message doesn't match any valid format, send reminder
+            if(!isValidFormat)
+            {
+                if(operation == "message_sent")
+                {
+                    userId = user.get("zoho_user_id");
+                    mess = "{@" + userId + "} \nPlease use the command /aid to raise your query!";
+                    response.put("text", mess);
+                }
+            }
+        }
+    }
+}
+
+return response;

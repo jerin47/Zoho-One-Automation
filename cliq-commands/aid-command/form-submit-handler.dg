@@ -1,0 +1,81 @@
+// =============================================================================
+// /aid Command - Form Submit Handler
+// Purpose: Processes the submitted form, posts to Desk ticket + Cliq channel
+// Deploy:  Zoho Cliq → Admin → Functions → support_request_form
+// =============================================================================
+
+resp = Map();
+formValues = form.get("values");
+
+// Extract form values
+cxemail = formValues.get("Email");
+querytype = formValues.get("query-type").get("value");
+query = ifNull(formValues.get("Query"), "N/A");
+ticketid = ifNull(formValues.get("ticketid"), "N/A");
+dc = ifNull(formValues.get("DC"), Map()).get("value");
+phone = ifNull(formValues.get("phone"), "N/A");
+
+// Get agent info
+agentName = user.get("name");
+agentEmail = user.get("email");
+chatUrl = chat.get("url");
+
+// CONFIG: Update connection name
+CONNECTION_NAME = "your_desk_connection";
+// CONFIG: Update channel name
+CHANNEL_NAME = "your_support_channel";
+
+// ─── Format the request details ─────────────────────────────────────────────
+
+requestDetails = "<b>Support Request via /aid</b><br><br>";
+requestDetails = requestDetails + "<b>Type:</b> " + querytype + "<br>";
+requestDetails = requestDetails + "<b>Agent:</b> " + agentName + "<br>";
+requestDetails = requestDetails + "<b>Customer Email:</b> " + cxemail + "<br>";
+
+if(dc != null)
+{
+    requestDetails = requestDetails + "<b>Data Center:</b> " + dc + "<br>";
+}
+if(phone != "N/A")
+{
+    requestDetails = requestDetails + "<b>Phone:</b> " + phone + "<br>";
+}
+requestDetails = requestDetails + "<b>Query:</b> " + query + "<br>";
+requestDetails = requestDetails + "<br><b>Chat URL:</b> " + chatUrl;
+
+// ─── Post comment to Desk ticket (if ticket ID provided) ────────────────────
+
+if(ticketid != "N/A" && ticketid != "")
+{
+    commentMap = Map();
+    commentMap.put("content", requestDetails);
+    commentMap.put("isPublic", false);
+
+    postComment = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/tickets/" + ticketid + "/comments"
+        type: POST
+        parameters: commentMap.toString()
+        connection: CONNECTION_NAME
+    ];
+    info "Comment posted to ticket: " + ticketid;
+}
+
+// ─── Post to Cliq channel for visibility ────────────────────────────────────
+
+channelMsg = Map();
+channelMsg.put("text", "📋 *New " + querytype.replaceAll("_", " ").toUpperCase() + " Request*\n\n"
+    + "*Agent:* " + agentName + "\n"
+    + "*Customer:* " + cxemail + "\n"
+    + "*Query:* " + query + "\n"
+    + "*Ticket:* " + ticketid + "\n"
+    + "*DC:* " + ifNull(dc, "N/A"));
+
+channelPost = zoho.cliq.postToChannel(CHANNEL_NAME, channelMsg);
+
+// ─── Respond to the agent ───────────────────────────────────────────────────
+
+resp.put("text", "✅ Your " + querytype.replaceAll("_", " ") + " request has been raised successfully!"
+    + "\n\nDetails posted to channel and ticket.");
+
+return resp;

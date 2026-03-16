@@ -1,0 +1,140 @@
+// =============================================================================
+// Ticket Opening Stats - Weekly Backlog Snapshot
+// Purpose: Post open ticket summary every Monday at 4:00 AM
+// Deploy:  Zoho Cliq → Admin → Scheduled Functions (Weekly, Monday 4 AM)
+// =============================================================================
+
+// CONFIG: Update these with your Desk view IDs
+OPEN_PREMIUM_VIEW = 0000000000000;       // Your "Open Premium Tickets" view ID
+UNASSIGNED_PREMIUM_VIEW = 0000000000000; // Your "Unassigned Premium Tickets" view ID
+
+// CONFIG: Connection and channel names
+DESK_CONNECTION = "your_desk_connection";
+CLIQ_CONNECTION = "your_cliq_connection";
+CHANNEL_NAME = "stats_and_schedules";
+
+openPremium = 0;
+unassigned = 0;
+ticketCount = 0;
+
+// ─── Step 1: Fetch tickets from Open Premium view ───────────────────────────
+ticketsOpen = invokeurl
+[
+    url: "https://desk.zoho.com/api/v1/tickets"
+    type: GET
+    parameters: {"viewId": OPEN_PREMIUM_VIEW}
+    connection: DESK_CONNECTION
+];
+
+dataOpen = ticketsOpen.get("data");
+openStatusCountMap = Map();
+
+// ─── Step 2: Loop through open tickets and categorize by status ─────────────
+for each ticket in dataOpen
+{
+    ticketId = ticket.get("id");
+    ticketOwner = ticket.get("assigneeId");
+    status = ticket.get("status");
+    openPremium = openPremium + 1;
+
+    // Check if this open ticket is also unassigned
+    if(ticketOwner == null && status == "Open")
+    {
+        ticketsUnassigned = invokeurl
+        [
+            url: "https://desk.zoho.com/api/v1/tickets"
+            type: GET
+            parameters: {"viewId": UNASSIGNED_PREMIUM_VIEW}
+            connection: DESK_CONNECTION
+        ];
+
+        dataUnassigned = ticketsUnassigned.get("data");
+        for each uTicket in dataUnassigned
+        {
+            if(uTicket.get("id") == ticketId)
+            {
+                status = "Open Unassigned";
+                unassigned = unassigned + 1;
+                break;
+            }
+        }
+    }
+
+    // Default status for null
+    if(status == null)
+    {
+        status = "Unassigned View";
+    }
+
+    // Count tickets by status
+    if(openStatusCountMap.containsKey(status))
+    {
+        count = openStatusCountMap.get(status);
+        openStatusCountMap.put(status, count + 1);
+    }
+    else
+    {
+        openStatusCountMap.put(status, 1);
+    }
+
+    ticketCount = ticketCount + 1;
+}
+
+// ─── Step 3: Also process tickets from unassigned view ──────────────────────
+ticketsUnassigned = invokeurl
+[
+    url: "https://desk.zoho.com/api/v1/tickets"
+    type: GET
+    parameters: {"viewId": UNASSIGNED_PREMIUM_VIEW}
+    connection: DESK_CONNECTION
+];
+
+dataUnassigned = ticketsUnassigned.get("data");
+for each ticket in dataUnassigned
+{
+    ticketId = ticket.get("id");
+    ticketOwner = ticket.get("assigneeId");
+    status = ticket.get("status");
+
+    if(status == null || status == "Open")
+    {
+        status = "Unassigned View";
+    }
+
+    if(openStatusCountMap.containsKey(status))
+    {
+        count = openStatusCountMap.get(status);
+        openStatusCountMap.put(status, count + 1);
+    }
+    else
+    {
+        openStatusCountMap.put(status, 1);
+    }
+}
+
+// ─── Step 4: Build summary table ────────────────────────────────────────────
+tableRows = "";
+for each key in openStatusCountMap.keys()
+{
+    tableRows = tableRows + "| " + key + " | " + openStatusCountMap.get(key) + " |\n";
+}
+
+message = "📊 *Weekly Ticket Opening Stats*\n"
+    + "*Date:* " + now.toString("dd-MMM-yyyy") + " (Monday)\n\n"
+    + "| Status | Count |\n"
+    + "|--------|-------|\n"
+    + tableRows + "\n"
+    + "*Total Open Premium Tickets:* " + ticketCount + "\n"
+    + "*Unassigned:* " + unassigned;
+
+// ─── Step 5: Post to Cliq channel ───────────────────────────────────────────
+msgMap = Map();
+msgMap.put("text", message);
+msgMap.put("bot", {
+    "name": "Ticket Stats",
+    "image": "https://img.icons8.com/color/96/statistics.png"
+});
+
+zoho.cliq.postToChannel(CHANNEL_NAME, msgMap, CLIQ_CONNECTION);
+
+info "Weekly opening stats posted: " + ticketCount + " total tickets";

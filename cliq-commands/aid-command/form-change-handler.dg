@@ -1,0 +1,135 @@
+// =============================================================================
+// /aid Command - Form Change Handler
+// Purpose: Dynamically updates form fields based on query type selection
+// Deploy:  Zoho Cliq → Admin → Commands → /aid → Form Change Handler
+// =============================================================================
+
+targetName = target.get("name");
+inputValues = form.get("values");
+actions = list();
+
+if(targetName.containsIgnoreCase("query-type"))
+{
+    fieldValue = inputValues.get("query-type").get("value");
+
+    // CONFIG: Data center options - update with your org's data centers
+    dcOptions = {
+        {"label": "US", "value": "US"},
+        {"label": "EU", "value": "EU"},
+        {"label": "IN", "value": "IN"},
+        {"label": "AU", "value": "AU"},
+        {"label": "JP", "value": "JP"},
+        {"label": "CN", "value": "CN"},
+        {"label": "CA", "value": "CA"},
+        {"label": "SA", "value": "SA"}
+    };
+
+    if(fieldValue == "escalation")
+    {
+        // Escalation: Requires email, query. Optional: ticket ID, DC
+        actions.add({"type": "remove", "name": "DC"});
+        actions.add({"type": "remove", "name": "phone"});
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "Email", "label": "Customer Email",
+                      "placeholder": "Email", "mandatory": true, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "dynamic_select", "name": "DC", "label": "Data Center",
+                      "placeholder": "DC", "mandatory": false, "options": dcOptions}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "ticketid", "label": "Ticket ID",
+                      "placeholder": "Ticket ID", "mandatory": false, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "Query", "label": "Query",
+                      "mandatory": true, "value": ""}
+        });
+    }
+    else if(fieldValue == "clarification")
+    {
+        // Clarification: Requires query. Optional: email, ticket ID, DC
+        actions.add({"type": "remove", "name": "DC"});
+        actions.add({"type": "remove", "name": "phone"});
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "Email", "label": "Customer Email",
+                      "placeholder": "Email", "mandatory": false, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "dynamic_select", "name": "DC", "label": "Data Center",
+                      "placeholder": "DC", "mandatory": false, "options": dcOptions}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "ticketid", "label": "Ticket ID",
+                      "placeholder": "Ticket ID", "mandatory": false, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "Query", "label": "Query",
+                      "mandatory": true, "value": ""}
+        });
+    }
+    else if(fieldValue == "chat_transfer")
+    {
+        // Chat Transfer: Requires email, DC. Optional: query, ticket ID
+        actions.add({"type": "remove", "name": "phone"});
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "Email", "label": "Customer Email",
+                      "placeholder": "Email", "mandatory": true, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "dynamic_select", "name": "DC", "label": "Data Center",
+                      "placeholder": "DC", "mandatory": true, "options": dcOptions}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "ticketid", "label": "Ticket ID",
+                      "placeholder": "Ticket ID", "mandatory": false, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "Query", "label": "Query",
+                      "mandatory": false, "value": ""}
+        });
+    }
+    else if(fieldValue == "call_transfer")
+    {
+        // Call Transfer: Requires email, DC, phone. Optional: query, ticket ID
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "Email", "label": "Customer Email",
+                      "placeholder": "Email", "mandatory": true, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "dynamic_select", "name": "DC", "label": "Data Center",
+                      "placeholder": "DC", "mandatory": true, "options": dcOptions}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "number", "name": "phone", "label": "Phone Number",
+                      "placeholder": "Callback Number", "mandatory": true, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "ticketid", "label": "Ticket ID",
+                      "placeholder": "Ticket ID", "mandatory": false, "value": ""}
+        });
+        actions.add({
+            "type": "add_after", "name": "query-type",
+            "input": {"type": "text", "name": "Query", "label": "Query",
+                      "mandatory": true, "value": ""}
+        });
+    }
+}
+
+return {"type": "form_modification", "actions": actions};

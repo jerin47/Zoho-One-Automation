@@ -1,0 +1,100 @@
+// =============================================================================
+// Ticket Move & Logging (Zoho Desk Blueprint - During Transition)
+// Purpose: Move tickets across departments and log details in Zoho Sheets
+// Deploy:  Zoho Desk → Setup → Blueprints → During Transition
+// =============================================================================
+
+// CONFIG: Update these connection names
+DESK_CONNECTION = "your_desk_connection";
+SHEET_CONNECTION = "your_sheet_connection";
+// CONFIG: Your Zoho Sheet resource ID and worksheet name
+SHEET_RESOURCE_ID = "your_sheet_id";
+WORKSHEET_NAME = "Master Sheet";
+
+agentName = zoho.loginuser;
+agentId = zoho.loginuserid;
+
+// ─── Step 1: Get Ticket Information ─────────────────────────────────────────
+ticket = invokeurl
+[
+    url: "https://desk.zoho.com/api/v1/tickets/" + ticketid
+    type: GET
+    connection: DESK_CONNECTION
+];
+
+ticketNumber = ticket.get("ticketNumber");
+moveTo = ticket.get("cf").get("cf_move_to");  // Custom field: target department
+
+if(moveTo != null)
+{
+    // ─── Step 2: Find Department Details ────────────────────────────────────
+    depsearch = Map();
+    depsearch.put("searchStr", moveTo);
+
+    dep = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/departments"
+        type: GET
+        parameters: depsearch
+        connection: DESK_CONNECTION
+    ];
+
+    data = dep.get("data");
+    depid = data.getJSON("id").toLong();
+    departmentMap = Map();
+    departmentMap.put("departmentId", depid);
+
+    // ─── Step 3: Tag the Ticket ────────────────────────────────────────────
+    tag = List();
+    tag.add("z1ps");  // CONFIG: Your premium support tag
+
+    tags = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/tickets/" + ticketid + "/associateTag"
+        type: POST
+        parameters: {"tags": tag} + ""
+        headers: {"Content-Type": "application/json"}
+        connection: DESK_CONNECTION
+    ];
+
+    // ─── Step 4: Add Comment on Ticket ─────────────────────────────────────
+    commentText = "<b>Premium Support Ticket Transfer</b><br><br>"
+        + "This ticket has been moved from current department to <b>" + moveTo + "</b>"
+        + " by <b>" + agentName + "</b><br><br>"
+        + "This is a <b>Premium Support</b> ticket — kindly prioritize!";
+
+    commentText = "<p style='font-family:verdana'>" + commentText + "</p>";
+
+    comMap = Map();
+    comMap.put("content", commentText);
+
+    comment = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/tickets/" + ticketid + "/comments"
+        type: POST
+        parameters: comMap.toString()
+        connection: DESK_CONNECTION
+    ];
+
+    // ─── Step 5: Move the Ticket ───────────────────────────────────────────
+    move = invokeurl
+    [
+        url: "https://desk.zoho.com/api/v1/tickets/" + ticketid + "/move"
+        type: POST
+        parameters: departmentMap.toString()
+        connection: DESK_CONNECTION
+    ];
+
+    // ─── Step 6: Log to Zoho Sheets for Auditing ───────────────────────────
+    timestamp = now.toString("yyyy-MM-dd HH:mm:ss");
+
+    rowData = Map();
+    rowData.put("Ticket Number", ticketNumber);
+    rowData.put("Agent", agentName);
+    rowData.put("Moved To", moveTo);
+    rowData.put("Timestamp", timestamp);
+
+    sheetLog = zoho.sheet.createRow(SHEET_RESOURCE_ID, WORKSHEET_NAME, rowData, SHEET_CONNECTION);
+
+    info "Ticket #" + ticketNumber + " moved to " + moveTo + " by " + agentName;
+}
